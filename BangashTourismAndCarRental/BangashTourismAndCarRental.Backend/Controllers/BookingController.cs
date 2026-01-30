@@ -1,14 +1,15 @@
-using BangashRentACar.Backend.Data;
-using BangashRentACar.Backend.Models;
+using BangashRentACar.Backend.Models.Dtos;
+using BangashTourismAndCarRental.Backend.Data;
+using BangashTourismAndCarRental.Backend.Models.DomainModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace BangashRentACar.Backend.Controllers;
+namespace BangashTourismAndCarRental.Backend.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "Customer")] // Only customers can book
+//[Authorize(Roles = "Customer")] // Only customers can book
 public class BookingsController : ControllerBase
 {
     private readonly AppDbContext _context;
@@ -20,52 +21,64 @@ public class BookingsController : ControllerBase
 
     // POST: api/bookings
     [HttpPost]
-    public async Task<IActionResult> Book([FromBody] Booking booking)
+    [AllowAnonymous]
+    public async Task<IActionResult> CreateBooking([FromBody] BookingCreateDto dto)
     {
-        // Validate dates
-        if (booking.FromDate >= booking.ToDate)
-            return BadRequest("FromDate must be earlier than ToDate.");
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
 
-        // Either CarId or TourPackageId must be set
-        if (booking.CarId == null && booking.TourPackageId == null)
-            return BadRequest("Booking must be for a Car or a Tour Package.");
-
-        // If booking a car, check availability
-        if (booking.CarId != null)
+        // Validate Car
+        if (dto.BookingType == "CAR")
         {
-            var car = await _context.Cars.FindAsync(booking.CarId);
-            if (car == null || !car.Available)
-                return BadRequest("Selected car is not available.");
+            var car = await _context.Cars.FindAsync(dto.CarId);
+            if (car == null || !car.IsAvailable)
+                return BadRequest("Car not available.");
 
-            // Mark car as unavailable
-            car.Available = false;
+            car.IsAvailable = false; // lock the car
         }
 
-        // If booking a tour package, check existence
-        if (booking.TourPackageId != null)
+        var booking = new Booking
         {
-            var tour = await _context.TourPackages.FindAsync(booking.TourPackageId);
-            if (tour == null)
-                return BadRequest("Selected tour package does not exist.");
-        }
+            BookingType = dto.BookingType,
+            CustomerName = dto.CustomerName,
+            CustomerPhone = dto.CustomerPhone,
+            CustomerEmail = dto.CustomerEmail,
+            Nationality = dto.Nationality,
 
-        booking.CustomerName = User.Identity?.Name ?? "Guest"; // Save logged-in username
+            CarId = dto.CarId,   
+            TourId = dto.TourId, 
+
+            PickupDate = dto.PickupDate,
+            DropoffDate = dto.DropoffDate,
+            TotalAmount = dto.TotalAmount,
+
+            BookingStatus = "Pending",
+            PaymentStatus = "Unpaid",
+            Notes = dto.Notes,
+            CreatedAt = DateTime.UtcNow
+        };
+
         _context.Bookings.Add(booking);
         await _context.SaveChangesAsync();
 
-        return Ok(booking);
+        return Ok(new
+        {
+            booking.BookingId,
+            Message = "Booking created successfully"
+        });
     }
 
-    // GET: api/bookings (Customer sees own bookings)
-    [HttpGet]
-    public async Task<IActionResult> GetBookings()
+    // GET: api/bookings/my
+    [HttpGet("my")]
+    public async Task<IActionResult> GetMyBookings()
     {
-        var username = User.Identity?.Name;
+        var username = User.Identity?.Name ?? "Guest";
 
         var bookings = await _context.Bookings
-            .Include(b => b.CarId != null ? b.Car : null) // optional: load Car details
-            .Include(b => b.TourPackageId != null ? b.TourPackage : null) // optional: load TourPackage
+            .Include(b => b.Car)
+            .Include(b => b.TourPackage)
             .Where(b => b.CustomerName == username)
+            .OrderByDescending(b => b.CreatedAt)
             .ToListAsync();
 
         return Ok(bookings);

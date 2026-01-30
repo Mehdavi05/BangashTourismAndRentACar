@@ -1,10 +1,9 @@
-using BangashRentACar.Backend;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Stripe;
 using System.Text;
-using BangashRentACar.Backend.Data;
+using BangashTourismAndCarRental.Backend.Data;
 using BangashRentACar.Backend.Services;
 
 var builder = WebApplication.CreateBuilder(args);
